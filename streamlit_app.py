@@ -96,11 +96,6 @@ view_mode = st.sidebar.radio("📊 View Mode", ("Single Topic", "Compare Topics"
 st.sidebar.markdown('## ⚙️ Settings')
 top_n = st.sidebar.slider("📈 Show Top N Topics", min_value=3, max_value=15, value=5)
 
-st.sidebar.markdown('## 🔍 Search Filters')
-search_term = st.sidebar.text_input("Filter by Topic Name", "")
-search_repo = st.sidebar.text_input("🔍 Filter by Repository", "")
-search_owner = st.sidebar.text_input("👤 Filter by Owner", "")
-
 # Advanced Filters
 st.sidebar.markdown('## 📊 Advanced Filters')
 min_stars = st.sidebar.number_input("Minimum Stars", min_value=0, value=0)
@@ -123,6 +118,24 @@ if view_mode == "Single Topic":
     # Single topic selection
     selected_topic = st.sidebar.selectbox('Select a topic', df['Topics'].unique())
     filtered_df = df[df['Topics'] == selected_topic]
+    
+    # Search bar at the top
+    st.markdown("""
+        <style>
+        .search-container {
+            margin-bottom: 1rem;
+        }
+        </style>
+    """, unsafe_allow_html=True)
+    
+    search_query = st.text_input("🔍 Search repositories by name or description", key="search_repos")
+    
+    # Filter dataframe based on search query if provided
+    if search_query:
+        filtered_df = filtered_df[
+            filtered_df['Popular_Repository'].str.contains(search_query, case=False, na=False) |
+            filtered_df['Description'].str.contains(search_query, case=False, na=False)
+        ]
     
     # Header with stats
     st.markdown(f"""
@@ -222,86 +235,45 @@ if view_mode == "Single Topic":
     with tab2:
         st.markdown("### 📈 Visual Analysis")
         
-        # Stars vs Forks Distribution
+        # Stars vs Forks Distribution as Pie Chart
         st.markdown("#### 🔄 Stars vs Forks Distribution")
-        st.altair_chart(bubble_chart, use_container_width=True)
+        
+        # Calculate total stars and forks
+        total_stars = filtered_df['Stars'].sum()
+        total_forks = filtered_df['Forks'].sum()
+        total_metrics = total_stars + total_forks
+        
+        # Create data for pie chart
+        metrics_data = pd.DataFrame([
+            {'Metric': 'Stars', 'Value': total_stars, 'Percentage': (total_stars/total_metrics)*100},
+            {'Metric': 'Forks', 'Value': total_forks, 'Percentage': (total_forks/total_metrics)*100}
+        ])
+        
+        # Create pie chart
+        pie_chart = alt.Chart(metrics_data).mark_arc(innerRadius=50).encode(
+            theta=alt.Theta(field='Value', type='quantitative'),
+            color=alt.Color('Metric:N', scale=alt.Scale(domain=['Stars', 'Forks'],
+                                                      range=['#1f77b4', '#2ca02c'])),
+            tooltip=[
+                alt.Tooltip('Metric:N', title='Metric'),
+                alt.Tooltip('Value:Q', title='Count', format=','),
+                alt.Tooltip('Percentage:Q', title='Percentage', format='.1f')
+            ]
+        ).properties(
+            width=400,
+            height=400,
+            title={
+                "text": "Distribution of Stars vs Forks",
+                "fontSize": 16,
+                "anchor": "middle"
+            }
+        )
+        
+        st.altair_chart(pie_chart, use_container_width=True)
 
         # Top Repositories Chart
         st.markdown("#### 🏆 Top Repositories")
         st.altair_chart(lollipop_chart, use_container_width=True)
-
-        # Trend Analysis
-        st.markdown("#### 📊 Repository Metrics")
-        col1, col2 = st.columns(2)
-        with col1:
-            # Stars Distribution
-            stars_hist = alt.Chart(filtered_df).mark_bar().encode(
-                x=alt.X('Stars:Q', bin=True, title='Stars Range'),
-                y='count()',
-                color=alt.value('#1f77b4'),
-                tooltip=['count()']
-            ).properties(
-                title='Stars Distribution',
-                width=300,
-                height=200
-            )
-            st.altair_chart(stars_hist)
-        
-        with col2:
-            # Forks Distribution
-            forks_hist = alt.Chart(filtered_df).mark_bar().encode(
-                x=alt.X('Forks:Q', bin=True, title='Forks Range'),
-                y='count()',
-                color=alt.value('#ff7f0e'),
-                tooltip=['count()']
-            ).properties(
-                title='Forks Distribution',
-                width=300,
-                height=200
-            )
-            st.altair_chart(forks_hist)
-
-        # Correlation Heatmap
-        st.markdown("#### 🔍 Metric Correlations")
-        corr_matrix = generate_correlation_matrix(filtered_df)
-        corr_data = corr_matrix.reset_index().melt('index')
-        
-        corr_chart = alt.Chart(corr_data).mark_rect().encode(
-            x='index:O',
-            y='variable:O',
-            color=alt.Color('value:Q', scale=alt.Scale(scheme='blueorange')),
-            tooltip=[
-                alt.Tooltip('index:N', title='Metric 1'),
-                alt.Tooltip('variable:N', title='Metric 2'),
-                alt.Tooltip('value:Q', title='Correlation', format='.2f')
-            ]
-        ).properties(
-            title='Correlation Heatmap',
-            width=400,
-            height=300
-        )
-        st.altair_chart(corr_chart)
-
-    # Lollipop Chart for Top Repositories by Stars
-    st.subheader('Top Repositories by Stars')
-    lollipop_chart = alt.Chart(filtered_df).mark_point(filled=True, size=100).encode(
-        y=alt.Y('Popular_Repository:N', sort='-x', title='Repository'),
-        x=alt.X('Stars:Q', title='Stars', axis=alt.Axis(format=',d')),
-        color=alt.Color('Popular_Repository:N', legend=None),
-        tooltip=[
-            alt.Tooltip('Popular_Repository', title='Repository'),
-            alt.Tooltip('Stars:Q', format=',d'),
-            alt.Tooltip('Description', title='Description')
-        ]
-    ).properties(
-        width=600,
-        height=400
-    ) + alt.Chart(filtered_df).mark_rule().encode(
-        y=alt.Y('Popular_Repository:N', sort='-x'),
-        x=alt.X('Stars:Q'),
-        color=alt.Color('Popular_Repository:N', legend=None)
-    )
-    st.altair_chart(lollipop_chart, use_container_width=True)
 
     with tab3:
         st.markdown("### 📑 Data Explorer")
@@ -471,75 +443,131 @@ elif view_mode == "Compare Topics":
     with tab2:
         st.markdown("### 📊 Visual Comparisons")
 
-        # Pie chart for repository distribution
-        st.subheader("Repository Distribution by Topic")
+        # Distribution charts for stars and forks
+        st.subheader("Repository Distribution by Stars and Forks")
         
-        # Create star ranges and calculate repository counts
-        star_ranges = [
-            {'min': 0, 'max': 1000, 'label': '0-1K'},
-            {'min': 1000, 'max': 5000, 'label': '1K-5K'},
-            {'min': 5000, 'max': 10000, 'label': '5K-10K'},
-            {'min': 10000, 'max': 50000, 'label': '10K-50K'},
-            {'min': 50000, 'max': float('inf'), 'label': '50K+'}
-        ]
+        col1, col2 = st.columns(2)
         
-        star_counts = []
-        total_repos = len(combined_df)
+        with col1:
+            # Calculate total stars for each topic
+            stars_dist = []
+            total_stars = combined_df['Stars'].sum()
+            
+            for topic in selected_topics:
+                topic_stars = combined_df[combined_df['Topic'] == topic]['Stars'].sum()
+                if topic_stars > 0:
+                    stars_dist.append({
+                        'Topic': topic,
+                        'Value': topic_stars,
+                        'Percentage': (topic_stars / total_stars) * 100,
+                        'Type': 'Stars'
+                    })
+            
+            stars_df = pd.DataFrame(stars_dist)
+            
+            # Create donut chart for stars distribution
+            stars_chart = alt.Chart(stars_df).mark_arc(innerRadius=50).encode(
+                theta=alt.Theta(field='Value', type='quantitative'),
+                color=alt.Color(
+                    'Topic:N',
+                    scale=alt.Scale(range=colors[:num_topics])
+                ),
+                tooltip=[
+                    alt.Tooltip('Topic:N', title='Topic'),
+                    alt.Tooltip('Value:Q', title='Total Stars', format=','),
+                    alt.Tooltip('Percentage:Q', title='Percentage', format='.1f')
+                ]
+            ).properties(
+                width=300,
+                height=300,
+                title={
+                    "text": "Stars Distribution",
+                    "fontSize": 16,
+                    "anchor": "middle"
+                }
+            )
+            st.altair_chart(stars_chart)
+            
+        with col2:
+            # Calculate total forks for each topic
+            forks_dist = []
+            total_forks = combined_df['Forks'].sum()
+            
+            for topic in selected_topics:
+                topic_forks = combined_df[combined_df['Topic'] == topic]['Forks'].sum()
+                if topic_forks > 0:
+                    forks_dist.append({
+                        'Topic': topic,
+                        'Value': topic_forks,
+                        'Percentage': (topic_forks / total_forks) * 100,
+                        'Type': 'Forks'
+                    })
+            
+            forks_df = pd.DataFrame(forks_dist)
+            
+            # Create donut chart for forks distribution
+            forks_chart = alt.Chart(forks_df).mark_arc(innerRadius=50).encode(
+                theta=alt.Theta(field='Value', type='quantitative'),
+                color=alt.Color(
+                    'Topic:N',
+                    scale=alt.Scale(range=colors[:num_topics])
+                ),
+                tooltip=[
+                    alt.Tooltip('Topic:N', title='Topic'),
+                    alt.Tooltip('Value:Q', title='Total Forks', format=','),
+                    alt.Tooltip('Percentage:Q', title='Percentage', format='.1f')
+                ]
+            ).properties(
+                width=300,
+                height=300,
+                title={
+                    "text": "Forks Distribution",
+                    "fontSize": 16,
+                    "anchor": "middle"
+                }
+            )
+            st.altair_chart(forks_chart)
         
-        for range_info in star_ranges:
-            count = len(combined_df[
-                (combined_df['Stars'] >= range_info['min']) & 
-                (combined_df['Stars'] < range_info['max'])
-            ])
-            if count > 0:  # Only include ranges that have repositories
-                star_counts.append({
-                    'Range': range_info['label'],
-                    'Count': count,
-                    'Percentage': (count / total_repos) * 100
-                })
-        
-        star_dist_df = pd.DataFrame(star_counts)
-        
-        # Create pie chart for star distribution
-        repo_dist = alt.Chart(star_dist_df).mark_arc(innerRadius=50).encode(
-            theta=alt.Theta(field='Count', type='quantitative'),
-            color=alt.Color(
-                'Range:N',
-                scale=alt.Scale(scheme='blues'),
-                sort=['0-1K', '1K-5K', '5K-10K', '10K-50K', '50K+']
-            ),
-            tooltip=[
-                alt.Tooltip('Range:N', title='Stars Range'),
-                alt.Tooltip('Count:Q', title='Number of Repositories'),
-                alt.Tooltip('Percentage:Q', title='Percentage', format='.1f')
-            ]
-        ).properties(
-            width=500,
-            height=500,
-            title={
-                "text": "Repository Distribution by Stars Range",
-                "fontSize": 20,
-                "anchor": "middle"
-            }
-        )
-        
-        st.altair_chart(repo_dist, use_container_width=True)
-        
-        # Stacked bar chart for comparison
+        # Bar chart for total metrics comparison
         st.subheader("Topic Comparison")
-        bar_chart = alt.Chart(combined_df).mark_bar().encode(
+
+        # Calculate total metrics (Stars + Forks) for each topic
+        topic_metrics = []
+        for topic in selected_topics:
+            topic_data = combined_df[combined_df['Topic'] == topic]
+            stars = topic_data['Stars'].sum()
+            forks = topic_data['Forks'].sum()
+            topic_metrics.append({
+                'Topic': topic,
+                'Stars': stars,
+                'Forks': forks,
+                'Total': stars + forks
+            })
+        
+        metrics_df = pd.DataFrame(topic_metrics)
+        
+        # Create the bar chart
+        bar_chart = alt.Chart(metrics_df).transform_fold(
+            ['Stars', 'Forks'],
+            as_=['Metric', 'Value']
+        ).mark_bar().encode(
             x=alt.X('Topic:N', title='Topics'),
-            y=alt.Y('sum(Stars):Q', title='Total Stars'),
-            color=alt.Color('Topic:N', scale=alt.Scale(range=colors[:num_topics])),
+            y=alt.Y('Value:Q', 
+                   title='Count',
+                   stack=True),
+            color=alt.Color('Metric:N',
+                          scale=alt.Scale(domain=['Stars', 'Forks'],
+                                        range=['#1f77b4', '#2ca02c'])),
             tooltip=[
                 alt.Tooltip('Topic:N', title='Topic'),
-                alt.Tooltip('sum(Stars):Q', title='Total Stars', format=','),
-                alt.Tooltip('sum(Forks):Q', title='Total Forks', format=',')
+                alt.Tooltip('Stars:Q', title='Stars', format=','),
+                alt.Tooltip('Forks:Q', title='Forks', format=','),
+                alt.Tooltip('Total:Q', title='Total (Stars + Forks)', format=',')
             ]
         ).properties(
             width=700,
             height=400,
-            title='Total Stars and Forks by Topic'
+            title='Total Contributions by Topic (Stars + Forks)'
         )
         
         st.altair_chart(bar_chart, use_container_width=True)
@@ -685,7 +713,8 @@ elif view_mode == "Compare Topics":
         
         with col2:
             charts_data = {
-                'repo_distribution': repo_dist.to_dict(),
+                'stars_distribution': stars_chart.to_dict(),
+                'forks_distribution': forks_chart.to_dict(),
                 'bar_chart': bar_chart.to_dict(),
                 'metrics_view': metrics_view.to_dict()
             }
@@ -721,9 +750,6 @@ elif view_mode == "All Rank":
 
     # Apply all filters
     filtered_df = df[
-        df['Topics'].str.contains(search_term, case=False, na=False) &
-        df['Popular_Repository'].str.contains(search_repo, case=False, na=False) &
-        df['PR_Username'].str.contains(search_owner, case=False, na=False) &
         (df['Stars'] >= min_stars) & (df['Stars'] <= max_stars) &
         (df['Forks'] >= min_forks) & (df['Forks'] <= max_forks)
     ]
